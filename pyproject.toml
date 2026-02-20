@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "offline-license-module"
+version = "0.1.0"
+description = "Offline license key generation and validation with usage tracking and anti-tamper protection"
+requires-python = ">=3.10"
+dependencies = [
+    "cryptography>=41.0",
+]
+
+[project.optional-dependencies]
+server = [
+    "boto3>=1.28",
+]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov",
+    "moto[dynamodb,ssm]>=4.0",
+]
+
+[project.scripts]
+license-keygen = "server.generate_keypair:main"
+
+[tool.setuptools.packages.find]
+include = ["server*", "client*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,0 +1,95 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Offline License Module - License generation API with DynamoDB storage
+
+Parameters:
+  StageName:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, staging, prod]
+  SSMKeyPrefix:
+    Type: String
+    Default: /license
+    Description: SSM Parameter Store prefix where the signing keys are stored
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 30
+    MemorySize: 256
+    Environment:
+      Variables:
+        SSM_PRIVATE_KEY_PARAM: !Sub "${SSMKeyPrefix}/private-key"
+        DYNAMODB_TABLE: !Ref LicenseTable
+
+Resources:
+
+  # --- DynamoDB ---
+  LicenseTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "licenses-${StageName}"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: license_id
+          AttributeType: S
+        - AttributeName: customer
+          AttributeType: S
+        - AttributeName: created_epoch
+          AttributeType: N
+      KeySchema:
+        - AttributeName: license_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: customer-index
+          KeySchema:
+            - AttributeName: customer
+              KeyType: HASH
+            - AttributeName: created_epoch
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # --- Lambda ---
+  GenerateLicenseFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "generate-license-${StageName}"
+      Handler: server.lambda_handler.handler
+      CodeUri: ../
+      Policies:
+        - SSMParameterReadPolicy:
+            ParameterName: !Sub "${SSMKeyPrefix}/private-key"
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LicenseTable
+      Events:
+        ApiPost:
+          Type: Api
+          Properties:
+            Path: /licenses
+            Method: POST
+            RestApiId: !Ref LicenseApi
+
+  # --- API Gateway ---
+  LicenseApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub "license-api-${StageName}"
+      StageName: !Ref StageName
+      EndpointConfiguration:
+        Type: REGIONAL
+      Auth:
+        DefaultAuthorizer: AWS_IAM
+
+Outputs:
+  ApiEndpoint:
+    Description: API Gateway endpoint URL for license generation
+    Value: !Sub "https://${LicenseApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}/licenses"
+  LicenseTableName:
+    Description: DynamoDB table name
+    Value: !Ref LicenseTable
+  LicenseTableArn:
+    Description: DynamoDB table ARN
+    Value: !GetAtt LicenseTable.Arn
